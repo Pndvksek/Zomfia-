@@ -1,0 +1,25 @@
+name: Zomfia
+version: 1.0
+main: org.SJB.zomfia.Zomfia
+api-version: "1.21"
+description: 아포칼립스 블라인드 — 마인크래프트 마피아 생존 게임
+
+commands:
+  zomfia:
+    usage: /zomfia <start|stop|settime|timelist|setzone|setlobby|setsubmit|setapt|...>
+    permission: op
+  spy:
+    description: 스파이 전용 스킬
+    usage: /spy <aggro|contaminate>
+  sa:
+    description: 스파이 어그로 단축키
+    usage: /sa <플레이어>
+  sc:
+    description: 스파이 오염 단축키
+    usage: /sc
+  s:
+    description: 스파이 전용 채팅
+    usage: /s <메시지>
+  escape:
+    description: 탈출 부품 현황 확인
+    usage: /escape
