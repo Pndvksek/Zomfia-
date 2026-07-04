@@ -24,11 +24,19 @@ public class GameManager {
     private GameState currentState = GameState.WAITING;
     private final Set<UUID> alivePlayers    = new HashSet<>();
     private final Set<UUID> spyPlayers      = new HashSet<>();
-    private final Set<UUID> doctorPlayers   = new HashSet<>();
     private final Set<UUID> infectedPlayers = new HashSet<>();
     private final Map<UUID, Set<String>> collectedEssentials = new HashMap<>();
     private UUID playerOnTrial = null;
     private int dayCount = 1;
+
+    // ── 시민 직업 ────────────────────────────────────────
+    private final Set<UUID> captainPlayers = new HashSet<>(); // 대장 (투표 2표)
+    private final Set<UUID> doctorPlayers  = new HashSet<>(); // 의사 (밤 보호)
+    private final Set<UUID> nursePlayers   = new HashSet<>(); // 간호사 (매일 붕대)
+    private final Set<UUID> gunnerPlayers  = new HashSet<>(); // 무기병 (석궁 시작)
+
+    // 즉사 무기를 받은 마피아
+    private UUID instaKillHolder = null;
 
     public static GameManager getInstance() {
         if (instance == null) instance = new GameManager();
@@ -49,7 +57,6 @@ public class GameManager {
         resetGameData();
         dayCount = 1;
 
-        // 모든 플레이어 등록 + 초기 세팅
         for (Player p : online) {
             alivePlayers.add(p.getUniqueId());
             collectedEssentials.put(p.getUniqueId(), new HashSet<>());
@@ -57,51 +64,60 @@ public class GameManager {
             p.getInventory().clear();
         }
 
-        // 자연 회복 끄기 + 이름표 숨기기
         setupGameRules(false);
         setupNameTagHiding(true);
 
-        // 역할 배정 + 안내
         assignRoles(online);
         notifyRoles();
 
-        // ★ 방 랜덤 고정 배정
         TeleportManager.getInstance().assignApartments(new ArrayList<>(alivePlayers));
 
-        // ★ 기본 아이템 지급
         for (UUID id : alivePlayers) {
             Player p = Bukkit.getPlayer(id);
-            if (p != null) giveStartItems(p, spyPlayers.contains(id));
+            if (p != null) giveStartItems(p);
         }
 
         Bukkit.broadcastMessage("§6§l=== 게임 시작! Day " + dayCount + " ===");
 
-        // 4초 뒤 각자 배정된 방으로 이동
         Bukkit.getScheduler().runTaskLater(Zomfia.getInstance(), () -> {
             Bukkit.broadcastMessage("§e§l각자 배정된 방으로 이동합니다!");
             returnToApartments();
         }, 80L);
 
-        // 6초 뒤 아침 시작
         Bukkit.getScheduler().runTaskLater(Zomfia.getInstance(), () -> {
             setState(GameState.MORNING);
             PhaseManager.getInstance().startPhase(GameState.MORNING);
         }, 120L);
     }
 
-    // ★ 기본 아이템 지급
-    private void giveStartItems(Player p, boolean isSpy) {
+    // 기본 아이템 지급
+    private void giveStartItems(Player p) {
+        UUID id = p.getUniqueId();
+
         // 공통: 나무 삽 + 소독약 2 + 식빵 2
         p.getInventory().addItem(new ItemStack(Material.WOODEN_SHOVEL, 1));
         p.getInventory().addItem(LootManager.disinfectant(2));
         p.getInventory().addItem(new ItemStack(Material.BREAD, 2));
 
-        // 마피아 전용: 다이아 검
-        if (isSpy) {
-            p.getInventory().addItem(new ItemStack(Material.DIAMOND_SWORD, 1));
+        // 즉사 무기 (마피아 중 1명만)
+        if (id.equals(instaKillHolder)) {
+            p.getInventory().addItem(RoleManager.createInstaKillWeapon());
+            p.sendMessage("§4§l[처형자의 단검]§c을 받았습니다. 낮에 1명을 즉사시킬 수 있습니다. (1회용)");
+        }
+
+        // 무기병: 석궁 + 화살 10
+        if (gunnerPlayers.contains(id)) {
+            p.getInventory().addItem(new ItemStack(Material.CROSSBOW, 1));
+            p.getInventory().addItem(new ItemStack(Material.ARROW, 10));
+        }
+
+        // 간호사: 시작 붕대 1개
+        if (nursePlayers.contains(id)) {
+            p.getInventory().addItem(LootManager.bandage(1));
         }
     }
 
+    // 역할 배정
     private void assignRoles(List<Player> online) {
         Collections.shuffle(online);
         int spyCount = Math.max(1, online.size() / 3);
@@ -110,15 +126,24 @@ public class GameManager {
             spyPlayers.add(online.get(i).getUniqueId());
         }
 
-        if (online.size() >= 5) {
-            for (int i = spyCount; i < online.size(); i++) {
-                UUID id = online.get(i).getUniqueId();
-                if (!spyPlayers.contains(id)) {
-                    doctorPlayers.add(id);
-                    break;
-                }
+        // 즉사 무기: 마피아 중 랜덤 1명
+        List<UUID> spies = new ArrayList<>(spyPlayers);
+        Collections.shuffle(spies);
+        instaKillHolder = spies.get(0);
+
+        // 시민 목록 셔플 → 대장/의사/간호사/무기병 순서 배정
+        List<UUID> citizens = new ArrayList<>();
+        for (Player p : online) {
+            if (!spyPlayers.contains(p.getUniqueId())) {
+                citizens.add(p.getUniqueId());
             }
         }
+        Collections.shuffle(citizens);
+
+        if (citizens.size() >= 1) captainPlayers.add(citizens.get(0));
+        if (citizens.size() >= 2) doctorPlayers.add(citizens.get(1));
+        if (citizens.size() >= 3) nursePlayers.add(citizens.get(2));
+        if (citizens.size() >= 4) gunnerPlayers.add(citizens.get(3));
     }
 
     private void notifyRoles() {
@@ -127,16 +152,29 @@ public class GameManager {
             if (p == null) continue;
 
             if (spyPlayers.contains(id)) {
-                p.sendTitle("§4§l마피아", "§c낮에 시민을 처치하세요!", 10, 60, 20);
+                p.sendTitle("§4§l마피아", "§c시민을 제거하세요!", 10, 60, 20);
                 p.sendMessage("§4§l당신은 마피아입니다!");
-                p.sendMessage("§c낮에 §l무기로 직접§r§c, 또는 §l/sa§r§c로 좀비를 유도해 처치하세요.");
+                p.sendMessage("§c밤에 §l암살 GUI§r§c로 시민 1명을 제거할 수 있습니다.");
                 p.sendMessage("§c/sa <플레이어> §7— 좀비 유도 (낮)");
                 p.sendMessage("§c/sc §7— 손에 든 음식 오염 (낮)");
                 p.sendMessage("§c/s <메시지> §7— 마피아 전용 채팅");
+            } else if (captainPlayers.contains(id)) {
+                p.sendTitle("§6§l대장", "§e투표권이 2표입니다!", 10, 60, 20);
+                p.sendMessage("§6§l당신은 대장입니다! (특수 시민)");
+                p.sendMessage("§e투표 시 당신의 표는 §l2표§r§e로 계산됩니다.");
             } else if (doctorPlayers.contains(id)) {
-                p.sendTitle("§b§l의사", "§a시민을 도우세요!", 10, 60, 20);
+                p.sendTitle("§b§l의사", "§a밤에 1명을 보호하세요!", 10, 60, 20);
                 p.sendMessage("§b§l당신은 의사입니다! (특수 시민)");
-                p.sendMessage("§b치료 능력으로 동료를 도울 수 있습니다.");
+                p.sendMessage("§b밤마다 §l보호 GUI§r§b로 1명을 선택하세요.");
+                p.sendMessage("§b마피아의 표적과 일치하면 그 사람은 살아납니다.");
+            } else if (nursePlayers.contains(id)) {
+                p.sendTitle("§d§l간호사", "§a매일 붕대를 지급받습니다!", 10, 60, 20);
+                p.sendMessage("§d§l당신은 간호사입니다! (특수 시민)");
+                p.sendMessage("§d매일 아침 §l붕대 1개§r§d를 자동으로 지급받습니다.");
+            } else if (gunnerPlayers.contains(id)) {
+                p.sendTitle("§2§l무기병", "§a석궁으로 무장했습니다!", 10, 60, 20);
+                p.sendMessage("§2§l당신은 무기병입니다! (특수 시민)");
+                p.sendMessage("§2시작 시 §l석궁 + 화살 10개§r§2를 지급받습니다.");
             } else {
                 p.sendTitle("§a§l시민", "§a탈출 재료를 모으세요!", 10, 60, 20);
                 p.sendMessage("§a§l당신은 시민입니다!");
@@ -173,6 +211,7 @@ public class GameManager {
 
         LootManager.getInstance().clearAllZoneChests();
         CorpseManager.getInstance().clearCorpses();
+        ZombieManager.getInstance().clearAllZombies();
 
         for (Player p : Bukkit.getOnlinePlayers()) {
             resetPlayer(p);
@@ -207,10 +246,14 @@ public class GameManager {
     private void resetGameData() {
         alivePlayers.clear();
         spyPlayers.clear();
+        captainPlayers.clear();
         doctorPlayers.clear();
+        nursePlayers.clear();
+        gunnerPlayers.clear();
         infectedPlayers.clear();
         collectedEssentials.clear();
         playerOnTrial = null;
+        instaKillHolder = null;
         BlindBoxManager.getInstance().reset();
     }
 
@@ -221,7 +264,13 @@ public class GameManager {
     private void setupGameRules(boolean natural) {
         for (World world : Bukkit.getWorlds()) {
             world.setGameRule(GameRule.NATURAL_REGENERATION, natural);
+            world.setGameRule(GameRule.DO_DAYLIGHT_CYCLE, natural);
         }
+    }
+
+    public static void setWorldTime(long time) {
+        World world = Bukkit.getWorld(WorldConfig.WORLD_NAME);
+        if (world != null) world.setTime(time);
     }
 
     private void setupNameTagHiding(boolean hide) {
@@ -261,8 +310,41 @@ public class GameManager {
         collectedEssentials.clear();
         playerOnTrial = null;
         Bukkit.broadcastMessage("§6§l=== Day " + dayCount + " ===");
+
+        // 간호사: 매일 붕대 1개 지급
+        for (UUID id : nursePlayers) {
+            if (!alivePlayers.contains(id)) continue;
+            Player nurse = Bukkit.getPlayer(id);
+            if (nurse != null) {
+                nurse.getInventory().addItem(LootManager.bandage(1));
+                nurse.sendMessage("§d[간호사] 오늘의 붕대가 지급되었습니다.");
+            }
+        }
+
         setState(GameState.MORNING);
         PhaseManager.getInstance().startPhase(GameState.MORNING);
+    }
+
+    // ══════════════════════════════════════════════════════
+    //  사망 / 승리 판정
+    // ══════════════════════════════════════════════════════
+
+    public void eliminatePlayer(UUID uuid) {
+        alivePlayers.remove(uuid);
+        checkWinCondition();
+    }
+
+    public void checkWinCondition() {
+        long spiesAlive     = alivePlayers.stream().filter(spyPlayers::contains).count();
+        long survivorsAlive = alivePlayers.stream().filter(u -> !spyPlayers.contains(u)).count();
+
+        if (spiesAlive == 0) {
+            Bukkit.broadcastMessage("§a§l=== 🎉 시민 승리! 모든 마피아가 제거되었습니다! ===");
+            stopGame();
+        } else if (spiesAlive >= survivorsAlive) {
+            Bukkit.broadcastMessage("§4§l=== 💀 마피아 승리! 시민들이 장악되었습니다! ===");
+            stopGame();
+        }
     }
 
     // ══════════════════════════════════════════════════════
@@ -314,28 +396,6 @@ public class GameManager {
     }
 
     // ══════════════════════════════════════════════════════
-    //  생존 / 승리 판정
-    // ══════════════════════════════════════════════════════
-
-    public void eliminatePlayer(UUID uuid) {
-        alivePlayers.remove(uuid);
-        checkWinCondition();
-    }
-
-    public void checkWinCondition() {
-        long spiesAlive     = alivePlayers.stream().filter(spyPlayers::contains).count();
-        long survivorsAlive = alivePlayers.stream().filter(u -> !spyPlayers.contains(u)).count();
-
-        if (spiesAlive == 0) {
-            Bukkit.broadcastMessage("§a§l=== 🎉 시민 승리! 모든 마피아가 제거되었습니다! ===");
-            stopGame();
-        } else if (spiesAlive >= survivorsAlive) {
-            Bukkit.broadcastMessage("§4§l=== 💀 마피아 승리! 시민들이 장악되었습니다! ===");
-            stopGame();
-        }
-    }
-
-    // ══════════════════════════════════════════════════════
     //  감염 시스템
     // ══════════════════════════════════════════════════════
 
@@ -369,6 +429,9 @@ public class GameManager {
     public Set<UUID> getDoctorPlayers()   { return doctorPlayers; }
     public boolean isSpy(UUID uuid)       { return spyPlayers.contains(uuid); }
     public boolean isDoctor(UUID uuid)    { return doctorPlayers.contains(uuid); }
+    public boolean isCaptain(UUID uuid)   { return captainPlayers.contains(uuid); }
+    public boolean isNurse(UUID uuid)     { return nursePlayers.contains(uuid); }
+    public boolean isGunner(UUID uuid)    { return gunnerPlayers.contains(uuid); }
     public boolean isAlive(UUID uuid)     { return alivePlayers.contains(uuid); }
     public int getDayCount()              { return dayCount; }
     public UUID getPlayerOnTrial()        { return playerOnTrial; }

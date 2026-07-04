@@ -32,7 +32,6 @@ public class GUIListener implements Listener {
 
         String title = event.getView().getTitle();
 
-        // 우리가 만든 커스텀 GUI인지 확인
         boolean isOurGUI =
                 title.equals(ZoneSelectGUI.GUI_TITLE)
                         || title.equals(VoteGUI.GUI_TITLE)
@@ -42,34 +41,34 @@ public class GUIListener implements Listener {
                         || title.equals(AssassinateGUI.GUI_TITLE)
                         || title.equals(ProtectGUI.GUI_TITLE);
 
-        // 우리 GUI가 아니면 (일반 상자 등) 그냥 통과 → 아이템 꺼낼 수 있음
         if (!isOurGUI) return;
 
-        // ── 블라인드 제출 GUI (클릭 제출 방식) ──────────────
-        // 다른 GUI보다 먼저 처리 (인벤토리 클릭 구분 필요)
+        // ── 블라인드 제출 GUI (클릭 제출, 1개만) ──────────
         if (title.equals(BlindBoxGUI.GUI_TITLE)) {
-            event.setCancelled(true); // 기본적으로 막되, 아래에서 제출 처리
+            event.setCancelled(true);
 
-            // 플레이어 본인 인벤토리(아래쪽)를 클릭한 경우 = 제출할 아이템 선택
             if (event.getClickedInventory() == player.getInventory()) {
                 ItemStack clicked = event.getCurrentItem();
                 if (clicked != null && clicked.getType() != Material.AIR) {
+                    // ★ 1개만 분리해서 제출 (스택 버그 수정)
+                    ItemStack single = clicked.clone();
+                    single.setAmount(1);
+
                     boolean success = BlindBoxManager.getInstance()
-                            .submit(player.getUniqueId(), clicked);
+                            .submit(player.getUniqueId(), single);
                     if (success) {
-                        // 제출한 아이템 1개 제거
                         clicked.setAmount(clicked.getAmount() - 1);
-                        player.sendMessage("§a§l제출 완료! §7결과는 밤에 공개됩니다.");
+                        player.sendMessage("§a§l제출 완료! §7결과는 투표 때 공개됩니다.");
                         player.closeInventory();
                     } else {
                         player.sendMessage("§c이미 제출했습니다!");
                     }
                 }
+                return;
             }
-            return; // 블라인드 GUI 처리 끝
+            return;
         }
 
-        // 그 외 우리 GUI는 클릭 막기
         if (event.getCurrentItem() == null) return;
         event.setCancelled(true);
 
@@ -104,10 +103,10 @@ public class GUIListener implements Listener {
         // ── 재투표 GUI ────────────────────────────────────
         if (title.equals(RevoteGUI.GUI_TITLE)) {
             if (event.getSlot() == RevoteGUI.EXECUTE_SLOT) {
-                RevoteGUI.castVote(player.getUniqueId(), true); // 처형
+                RevoteGUI.castVote(player.getUniqueId(), true);
                 player.closeInventory();
             } else if (event.getSlot() == RevoteGUI.PARDON_SLOT) {
-                RevoteGUI.castVote(player.getUniqueId(), false); // 사면
+                RevoteGUI.castVote(player.getUniqueId(), false);
                 player.closeInventory();
             }
         }
@@ -150,6 +149,7 @@ public class GUIListener implements Listener {
                 }
             }
         }
+
     }
 
     // ── 인벤토리 닫기 감지 → 강제 재오픈 ──────────────────
@@ -158,7 +158,6 @@ public class GUIListener implements Listener {
         if (!(event.getPlayer() instanceof Player player)) return;
         String title = event.getView().getTitle();
 
-        // 아침 — 구역 미선택 시 재오픈
         if (GameManager.getInstance().getCurrentState() == GameManager.GameState.MORNING
                 && title.equals(ZoneSelectGUI.GUI_TITLE)
                 && ZoneSelectGUI.getChoice(player.getUniqueId()).equals("미선택")) {
@@ -169,7 +168,6 @@ public class GUIListener implements Listener {
             }, 1L);
         }
 
-        // 투표 페이즈 — 미투표 시 재오픈
         if (GameManager.getInstance().getCurrentState() == GameManager.GameState.VOTE
                 && title.equals(VoteGUI.GUI_TITLE)
                 && !VoteGUI.hasVoted(player.getUniqueId())) {
@@ -180,7 +178,6 @@ public class GUIListener implements Listener {
             }, 1L);
         }
 
-        // 밤 — 마피아가 암살 GUI 닫으면 재오픈 (아직 대상 미선택 시)
         if (GameManager.getInstance().getCurrentState() == GameManager.GameState.NIGHT
                 && title.equals(AssassinateGUI.GUI_TITLE)
                 && GameManager.getInstance().isSpy(player.getUniqueId())
@@ -225,6 +222,12 @@ public class GUIListener implements Listener {
         if (player.getGameMode() == GameMode.CREATIVE) return;
         if (!isRestrictedPhase()) return;
         if (event.getClickedBlock() == null) return;
+
+        // 공용 상자는 회의/투표 시간에도 열 수 있음
+        if (BlindBoxManager.isSharedChest(event.getClickedBlock().getLocation())) {
+            return;
+        }
+
         switch (event.getClickedBlock().getType()) {
             case CHEST, TRAPPED_CHEST, BARREL,
                  CRAFTING_TABLE, FURNACE, ANVIL -> {

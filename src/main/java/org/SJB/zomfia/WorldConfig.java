@@ -10,11 +10,17 @@ public class WorldConfig {
     public static final String WORLD_NAME = "zomfia";
 
     // 탈출 제출 블록 좌표 (이 블록 우클릭 시 제출)
-    // 1231 66 2589 기준 바로 아래 블록 = Y 65
     public static final int SUBMIT_X = 1231;
     public static final int SUBMIT_Y = 65;
     public static final int SUBMIT_Z = 2589;
 
+    // 공용 상자 (블라인드 제출 아이템 + 사망자 소지품이 들어가는 곳)
+    public static final int SHARED_CHEST_X = 1255;
+    public static final int SHARED_CHEST_Y = 65;
+    public static final int SHARED_CHEST_Z1 = 2588;
+    public static final int SHARED_CHEST_Z2 = 2589;
+
+    // 게임 시작 시 좌표 자동 등록
     public static void registerAll() {
         World world = Bukkit.getWorld(WORLD_NAME);
         if (world == null) {
@@ -37,7 +43,7 @@ public class WorldConfig {
         tp.setZoneLocation("마트",     loc(world, 1176, 70, 2141));
         tp.setZoneLocation("병원",     loc(world, 895, 71, 2225));
 
-        // ── 구역 경계 ──
+        // ── 구역 경계 (상자 채우기 + 랜덤 스폰 + 좀비 스폰) ──
         loot.setZoneBound1("군사기지", loc(world, 1077, 63, 2532));
         loot.setZoneBound2("군사기지", loc(world, 1571, 92, 2284));
 

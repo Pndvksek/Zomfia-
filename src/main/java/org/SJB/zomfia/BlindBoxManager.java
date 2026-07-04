@@ -1,6 +1,10 @@
 package org.SJB.zomfia;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.*;
@@ -9,9 +13,7 @@ public class BlindBoxManager {
 
     private static BlindBoxManager instance;
 
-    // 제출된 아이템 (공개 전까지 섞임)
     private final List<ItemStack> submittedItems = new ArrayList<>();
-    // 제출한 플레이어 UUID (중복 제출 방지용, 공개 안 함)
     private final Set<UUID> submittedPlayers = new HashSet<>();
 
     public static BlindBoxManager getInstance() {
@@ -22,56 +24,105 @@ public class BlindBoxManager {
     // 아이템 제출
     public boolean submit(UUID uuid, ItemStack item) {
         if (submittedPlayers.contains(uuid)) {
-            return false; // 이미 제출함
+            return false;
         }
         submittedPlayers.add(uuid);
         submittedItems.add(item.clone());
 
         int total = GameManager.getInstance().getAlivePlayers().size();
-        // 익명으로 제출 현황만 공개
         Bukkit.broadcastMessage("§8[블라인드] 익명의 생존자가 제출했습니다. §7("
                 + submittedPlayers.size() + "/" + total + ")");
         return true;
     }
 
-    // 밤에 결과 공개
+    // 공개 — 채팅 발표 + 공용 상자 투입
     public void reveal() {
-        Collections.shuffle(submittedItems); // 제출 순서 섞기
-
         Bukkit.broadcastMessage("");
-        Bukkit.broadcastMessage("§6§l╔═══ 📦 공용 상자 공개 ═══╗");
+        Bukkit.broadcastMessage("§6§l=== 📦 블라인드 박스 공개 ===");
 
-        long trapCount = 0;
-        for (ItemStack item : submittedItems) {
-            boolean isTrap = RoleManager.isTrapItem(item);
-            if (isTrap) trapCount++;
-
-            String name = (item.hasItemMeta() && item.getItemMeta().hasDisplayName())
-                    ? item.getItemMeta().getDisplayName()
-                    : item.getType().name();
-
-            String line = isTrap
-                    ? "§c  ⚠ " + name + " §8[오염됨!]"
-                    : "§a  ✔ " + name;
-            Bukkit.broadcastMessage(line);
+        if (submittedItems.isEmpty()) {
+            Bukkit.broadcastMessage("§7제출된 아이템이 없습니다...");
+            return;
         }
 
-        Bukkit.broadcastMessage("§6§l╚════════════════════╝");
-        Bukkit.broadcastMessage("");
+        Collections.shuffle(submittedItems);
 
-        if (trapCount > 0) {
-            Bukkit.broadcastMessage("§c§l⚠ 오염된 물품 " + trapCount + "개 발견!");
-            Bukkit.broadcastMessage("§c스파이가 잠입해 있습니다. 누구를 믿을 수 있나요?");
-        } else {
-            Bukkit.broadcastMessage("§a이번 제출에는 이상한 물품이 없었습니다.");
+        for (ItemStack item : submittedItems) {
+            String name = (item.hasItemMeta() && item.getItemMeta().hasDisplayName())
+                    ? item.getItemMeta().getDisplayName()
+                    : "§f" + item.getType().name();
+            Bukkit.broadcastMessage("§7 - " + name + " §8x" + item.getAmount());
+        }
+
+        Bukkit.broadcastMessage("§e회의장 공용 상자에서 확인하고 가져가세요!");
+
+        depositItems(submittedItems);
+    }
+
+    // ── 아이템을 공용 상자에 넣기 (공개용, 사망자 소지품도 사용) ──
+    public void depositItems(Collection<ItemStack> items) {
+        World world = Bukkit.getWorld(WorldConfig.WORLD_NAME);
+        if (world == null) return;
+
+        List<Chest> chests = getSharedChests(world);
+        if (chests.isEmpty()) {
+            Bukkit.getConsoleSender().sendMessage(
+                    "§c[Zomfia] 공용 상자를 찾을 수 없습니다! (1255,65,2588~2589 확인)");
+            return;
+        }
+
+        int chestIdx = 0;
+        for (ItemStack item : items) {
+            Chest chest = chests.get(chestIdx % chests.size());
+            HashMap<Integer, ItemStack> leftover = chest.getInventory().addItem(item.clone());
+            if (!leftover.isEmpty() && chests.size() > 1) {
+                chests.get((chestIdx + 1) % chests.size())
+                        .getInventory().addItem(leftover.values().toArray(new ItemStack[0]));
+            }
+            chestIdx++;
         }
     }
 
-    public boolean hasSubmitted(UUID uuid) { return submittedPlayers.contains(uuid); }
-    public int getSubmitCount() { return submittedPlayers.size(); }
+    // 공용 상자 비우기
+    public void clearSharedChests() {
+        World world = Bukkit.getWorld(WorldConfig.WORLD_NAME);
+        if (world == null) return;
+        for (Chest chest : getSharedChests(world)) {
+            chest.getInventory().clear();
+        }
+    }
+
+    private List<Chest> getSharedChests(World world) {
+        List<Chest> chests = new ArrayList<>();
+        int[][] coords = {
+                {WorldConfig.SHARED_CHEST_X, WorldConfig.SHARED_CHEST_Y, WorldConfig.SHARED_CHEST_Z1},
+                {WorldConfig.SHARED_CHEST_X, WorldConfig.SHARED_CHEST_Y, WorldConfig.SHARED_CHEST_Z2}
+        };
+        for (int[] c : coords) {
+            Block block = world.getBlockAt(c[0], c[1], c[2]);
+            if (block.getState() instanceof Chest chest) {
+                chests.add(chest);
+            }
+        }
+        return chests;
+    }
+
+    public static boolean isSharedChest(Location loc) {
+        if (loc.getWorld() == null) return false;
+        if (!loc.getWorld().getName().equals(WorldConfig.WORLD_NAME)) return false;
+        int x = loc.getBlockX(), y = loc.getBlockY(), z = loc.getBlockZ();
+        return x == WorldConfig.SHARED_CHEST_X
+                && y == WorldConfig.SHARED_CHEST_Y
+                && (z == WorldConfig.SHARED_CHEST_Z1 || z == WorldConfig.SHARED_CHEST_Z2);
+    }
+
+    public boolean hasSubmitted(UUID uuid) {
+        return submittedPlayers.contains(uuid);
+    }
 
     public void reset() {
         submittedItems.clear();
         submittedPlayers.clear();
+        clearSharedChests();
     }
 }

@@ -26,12 +26,11 @@ public class VotePhase {
             Bukkit.broadcastMessage("§c§l  🗳  투표 시작!");
             Bukkit.broadcastMessage("§c§l╚══════════════════════╝");
             Bukkit.broadcastMessage("§c의심스러운 플레이어에게 투표하세요.");
-            Bukkit.broadcastMessage("§7기권하려면 창을 그냥 닫으세요.");
 
             for (UUID id : GameManager.getInstance().getAlivePlayers()) {
                 Player p = Bukkit.getPlayer(id);
                 if (p != null) VoteGUI.open(p);
             }
-        }, 10 * 20L); // 10초
+        }, 10 * 20L);
     }
 }

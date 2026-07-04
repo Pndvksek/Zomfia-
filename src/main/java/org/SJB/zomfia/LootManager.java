@@ -64,6 +64,7 @@ public class LootManager {
         ZONE_LOOT.put("군사기지", Arrays.asList(
                 new LootItem(item(Material.IRON_SWORD, 1),       "군용 나이프",  0.25),
                 new LootItem(item(Material.CROSSBOW, 1),         "군용 석궁",    0.15),
+                new LootItem(item(Material.ARROW, 3),         "화살",    0.15),
                 new LootItem(item(Material.IRON_CHESTPLATE, 1),  "방탄 조끼",    0.20),
                 new LootItem(item(Material.COOKED_PORKCHOP, 1),  "전투식량",     0.40),
                 new LootItem(item(Material.TORCH, 4),            "전술 손전등",  0.55),
@@ -148,6 +149,67 @@ public class LootManager {
     public Location[] getZoneBoundsForSpawn(String zone) {
         return zoneBounds.get(zone);
     }
+    // ── 구역 판정 (좀비 스폰 제한용) ─────────────────────
+
+    // 해당 위치가 파밍 구역(마트/병원/군사기지) 안인지
+    public boolean isInsideAnyZone(Location loc) {
+        for (String zone : ZONES) {
+            if (isInsideZone(zone, loc)) return true;
+        }
+        return false;
+    }
+
+    public boolean isInsideZone(String zone, Location loc) {
+        Location[] bounds = zoneBounds.get(zone);
+        if (bounds == null || bounds[0] == null || bounds[1] == null) return false;
+        if (loc.getWorld() == null || bounds[0].getWorld() == null) return false;
+        if (!loc.getWorld().equals(bounds[0].getWorld())) return false;
+
+        int minX = Math.min((int)bounds[0].getX(), (int)bounds[1].getX());
+        int maxX = Math.max((int)bounds[0].getX(), (int)bounds[1].getX());
+        int minY = Math.min((int)bounds[0].getY(), (int)bounds[1].getY());
+        int maxY = Math.max((int)bounds[0].getY(), (int)bounds[1].getY());
+        int minZ = Math.min((int)bounds[0].getZ(), (int)bounds[1].getZ());
+        int maxZ = Math.max((int)bounds[0].getZ(), (int)bounds[1].getZ());
+
+        int x = loc.getBlockX(), y = loc.getBlockY(), z = loc.getBlockZ();
+        return x >= minX && x <= maxX
+                && y >= minY && y <= maxY
+                && z >= minZ && z <= maxZ;
+    }
+
+    // 구역 안 랜덤 위치 반환 (좀비 자동 스폰용, 실패 시 null)
+    public Location getRandomLocationInZone(String zone) {
+        Location[] bounds = zoneBounds.get(zone);
+        if (bounds == null || bounds[0] == null || bounds[1] == null) return null;
+        World world = bounds[0].getWorld();
+        if (world == null) return null;
+
+        int minX = Math.min((int)bounds[0].getX(), (int)bounds[1].getX());
+        int maxX = Math.max((int)bounds[0].getX(), (int)bounds[1].getX());
+        int minY = Math.min((int)bounds[0].getY(), (int)bounds[1].getY());
+        int maxY = Math.max((int)bounds[0].getY(), (int)bounds[1].getY());
+        int minZ = Math.min((int)bounds[0].getZ(), (int)bounds[1].getZ());
+        int maxZ = Math.max((int)bounds[0].getZ(), (int)bounds[1].getZ());
+
+        // 최대 20번 시도해서 설 수 있는 자리 찾기
+        for (int attempt = 0; attempt < 20; attempt++) {
+            int x = minX + random.nextInt(Math.max(1, maxX - minX + 1));
+            int z = minZ + random.nextInt(Math.max(1, maxZ - minZ + 1));
+
+            for (int y = maxY; y >= minY; y--) {
+                Block floor = world.getBlockAt(x, y - 1, z);
+                Block feet  = world.getBlockAt(x, y, z);
+                Block head  = world.getBlockAt(x, y + 1, z);
+                if (floor.getType().isSolid()
+                        && !feet.getType().isSolid()
+                        && !head.getType().isSolid()) {
+                    return new Location(world, x + 0.5, y, z + 0.5);
+                }
+            }
+        }
+        return null;
+    }
 
     // ══════════════════════════════════════════════════════
     //  상자 채우기 / 비우기
@@ -206,7 +268,7 @@ public class LootManager {
         int maxZ = Math.max((int)loc1.getZ(), (int)loc2.getZ());
 
         long volume = (long)(maxX-minX) * (maxY-minY) * (maxZ-minZ);
-        if (volume > 2_000_000) {
+        if (volume > 5_000_000) {
             Bukkit.getConsoleSender().sendMessage("[Zomfia] 경고: 구역이 너무 큽니다. (" + volume + ")");
             return result;
         }

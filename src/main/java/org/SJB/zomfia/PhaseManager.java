@@ -22,12 +22,12 @@ public class PhaseManager {
     // 수정 가능한 시간 맵 (초)
     private static final Map<GameManager.GameState, Integer> DURATION = new HashMap<>();
     static {
-        DURATION.put(GameManager.GameState.MORNING,     30);  // 고정
+        DURATION.put(GameManager.GameState.MORNING,     20);  // 고정
         DURATION.put(GameManager.GameState.DAY,         360); // 조정 가능 (파밍)
         DURATION.put(GameManager.GameState.EVENING,     120); // 조정 가능 (회의)
-        DURATION.put(GameManager.GameState.VOTE,        30);  // 조정 가능 (투표)
+        DURATION.put(GameManager.GameState.VOTE,        20);  // 조정 가능 (투표)
         DURATION.put(GameManager.GameState.LAST_SPEECH, 30);  // 조정 가능 (마지막발언)
-        DURATION.put(GameManager.GameState.REVOTE,      30);  // 조정 가능 (재투표)
+        DURATION.put(GameManager.GameState.REVOTE,      15);  // 조정 가능 (재투표)
     }
 
     public static PhaseManager getInstance() {

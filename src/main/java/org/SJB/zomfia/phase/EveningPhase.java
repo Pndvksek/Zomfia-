@@ -11,6 +11,9 @@ import java.util.UUID;
 
 public class EveningPhase {
     public void onStart() {
+        // 하늘을 저녁으로
+        GameManager.setWorldTime(12500);
+
         Bukkit.broadcastMessage("");
         Bukkit.broadcastMessage("§6§l╔══════════════════════╗");
         Bukkit.broadcastMessage("§6§l  🌆  저녁 — 베이스캠프로 귀환!");
@@ -32,5 +35,6 @@ public class EveningPhase {
                 if (p != null) BlindBoxGUI.open(p);
             }
         }, 60L);
+
     }
 }

@@ -11,6 +11,7 @@ import java.util.UUID;
 
 public class MorningPhase {
     public void onStart() {
+        GameManager.setWorldTime(0);
         Bukkit.broadcastMessage("");
         Bukkit.broadcastMessage("§e§l╔══════════════════════╗");
         Bukkit.broadcastMessage("§e§l  ☀  Day " +
